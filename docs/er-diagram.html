@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>药用植物文化科普系统 E-R 图</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1e1e2f;
+    font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    color: #cdd6f4;
+    min-height: 100vh;
+    overflow: auto;
+  }
+  h1 {
+    text-align: center;
+    padding: 28px 0 6px;
+    font-size: 22px;
+    font-weight: 700;
+    color: #cba6f7;
+    letter-spacing: 2px;
+  }
+  .subtitle {
+    text-align: center;
+    color: #6c7086;
+    font-size: 13px;
+    margin-bottom: 20px;
+    letter-spacing: 1px;
+  }
+  #canvas {
+    display: block;
+    margin: 0 auto;
+  }
+</style>
+</head>
+<body>
+<h1>药用植物文化科普系统 — 数据库 E-R 图</h1>
+<div class="subtitle">medicinal_plant_db · 8 张数据表 · 9 条外键关联</div>
+<canvas id="canvas"></canvas>
+<script>
+// ── Canvas 设置 ──────────────────────────────────────────────
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width  = 1580;
+const H = canvas.height = 980;
+
+// ── 配色方案 ─────────────────────────────────────────────────
+const C = {
+  bg:        '#1e1e2f',
+  tableBg:   '#181825',
+  tableHead: '#313244',
+  border:    '#45475a',
+  pkBg:     '#fab387',
+  pkFg:     '#1e1e2f',
+  fkBg:     '#89dceb',
+  fkFg:     '#1e1e2f',
+  attrBg:   '#181825',
+  attrFg:   '#cdd6f4',
+  typeFg:   '#6c7086',
+  relLine:  '#cba6f7',
+  relText:  '#cba6f7',
+  labelBg:  '#1e1e2f',
+  cardTitle:'#cdd6f4',
+  cardBg:   '#181825',
+  gridLine: '#2a2a3e',
+  shadow:   'rgba(0,0,0,0.5)',
+};
+
+// ── 绘制网格背景 ──────────────────────────────────────────────
+function drawGrid() {
+  ctx.strokeStyle = C.gridLine;
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x < W; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+}
+
+// ── 工具函数 ──────────────────────────────────────────────────
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function drawShadow(x, y, w, h, blur, offset) {
+  ctx.shadowColor = C.shadow;
+  ctx.shadowBlur  = blur;
+  ctx.shadowOffsetX = offset;
+  ctx.shadowOffsetY = offset;
+  roundRect(x, y, w, h, 6);
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur  = 0;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
+}
+
+function drawTable(x, y, w, h) {
+  ctx.fillStyle = C.tableBg;
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 1.5;
+  drawShadow(x, y, w, h, 12, 3);
+  ctx.fill();
+  ctx.stroke();
+}
+
+// ── 字段行高度 ───────────────────────────────────────────────
+const ROW_H = 22;
+const PAD   = 10;
+const KEY_W = 14;  // PK/FK 标签宽度
+const NAME_W = 128; // 字段名宽度
+const TYPE_W = 112; // 类型宽度
+
+// ── 绘制表头 ─────────────────────────────────────────────────
+function drawHeader(x, y, w, title) {
+  // 表头背景
+  ctx.fillStyle = C.tableHead;
+  roundRect(x, y, w, ROW_H + PAD, 0);
+  ctx.fill();
+  // 底部分隔线
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x, y + ROW_H + PAD); ctx.lineTo(x + w, y + ROW_H + PAD); ctx.stroke();
+  // 标题文字
+  ctx.fillStyle = C.cardTitle;
+  ctx.font = 'bold 13px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, x + w / 2, y + (ROW_H + PAD) / 2);
+}
+
+// ── 绘制字段行 ───────────────────────────────────────────────
+function drawField(x, y, w, keyFlag, keyType, name, type) {
+  // 行背景（斑马纹）
+  const rowBg = (Math.floor((y) / ROW_H) % 2 === 0) ? 'rgba(255,255,255,0.015)' : 'transparent';
+  if (rowBg !== 'transparent') {
+    ctx.fillStyle = rowBg;
+    ctx.fillRect(x, y, w, ROW_H);
+  }
+  // PK/FK 标签
+  if (keyFlag) {
+    ctx.fillStyle = keyType === 'PK' ? C.pkBg : C.fkBg;
+    roundRect(x + 5, y + 4, KEY_W, 14, 3);
+    ctx.fill();
+    ctx.fillStyle = keyType === 'PK' ? C.pkFg : C.fkFg;
+    ctx.font = 'bold 8px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(keyType, x + 5 + KEY_W / 2, y + ROW_H / 2);
+  }
+  // 字段名
+  ctx.fillStyle = C.attrFg;
+  ctx.font = '12px "Segoe UI", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const nameX = keyFlag ? x + 5 + KEY_W + 6 : x + PAD;
+  ctx.fillText(name, nameX, y + ROW_H / 2);
+  // 类型
+  ctx.fillStyle = C.typeFg;
+  ctx.font = '10px "Segoe UI", sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(type, x + w - PAD, y + ROW_H / 2);
+}
+
+// ── 绘制关系线（贝塞尔曲线）───────────────────────────────────
+function drawRel(ax, ay, bx, by, aw, bw, label) {
+  // 起点在 a 表右边缘，终点在 b 表左边缘（水平连接）
+  const x1 = ax + aw;
+  const y1 = ay;
+  const x2 = bx;
+  const y2 = by;
+
+  // 控制点：水平拖出再垂直拐弯
+  const cx1 = x1 + Math.max(80, Math.abs(x2 - x1) * 0.4);
+  const cx2 = x2 - Math.max(80, Math.abs(x2 - x1) * 0.4);
+
+  ctx.strokeStyle = C.relLine;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.bezierCurveTo(cx1, y1, cx2, y2, x2, y2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 两端小圆点
+  ctx.fillStyle = C.relLine;
+  ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x2, y2, 3.5, 0, Math.PI * 2); ctx.fill();
+
+  // 中间标签
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2;
+  const lw = ctx.measureText(label).width + 14;
+  const lh = 18;
+  ctx.fillStyle = C.labelBg;
+  ctx.strokeStyle = C.relLine;
+  ctx.lineWidth = 1;
+  roundRect(mx - lw / 2, my - lh / 2, lw, lh, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = C.relText;
+  ctx.font = '11px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, mx, my);
+}
+
+// ── 图例 ─────────────────────────────────────────────────────
+function drawLegend() {
+  const lx = 18, ly = 18, lw = 210, lh = 52;
+  ctx.fillStyle = C.cardBg;
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 1;
+  roundRect(lx, ly, lw, lh, 6);
+  ctx.fill(); ctx.stroke();
+  ctx.font = 'bold 11px "Segoe UI"'; ctx.fillStyle = '#cdd6f4'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillText('图例 Legend', lx + 12, ly + 10);
+  // PK
+  ctx.fillStyle = C.pkBg;
+  roundRect(lx + 12, ly + 28, KEY_W, 14, 3); ctx.fill();
+  ctx.fillStyle = C.pkFg; ctx.font = 'bold 8px'; ctx.textBaseline = 'middle';
+  ctx.fillText('PK', lx + 12 + KEY_W / 2, ly + 28 + 7);
+  ctx.fillStyle = '#cdd6f4'; ctx.font = '11px "Segoe UI"'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('Primary Key（主键）', lx + 32, ly + 35);
+  // FK
+  ctx.fillStyle = C.fkBg;
+  roundRect(lx + 12, ly + 46, KEY_W, 14, 3); ctx.fill();
+  ctx.fillStyle = C.fkFg; ctx.font = 'bold 8px'; ctx.textBaseline = 'middle';
+  ctx.fillText('FK', lx + 12 + KEY_W / 2, ly + 46 + 7);
+  ctx.fillStyle = '#cdd6f4'; ctx.font = '11px "Segoe UI"'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('Foreign Key（外键）', lx + 32, ly + 53);
+}
+
+// ── 绘制卡片底部说明 ──────────────────────────────────────────
+function drawCardNote(x, y, w, note) {
+  ctx.fillStyle = '#6c7086';
+  ctx.font = '10px "Segoe UI"';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(note, x + w / 2, y + 4);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 表定义
+// 表头行高 = ROW_H + PAD，内容行 = ROW_H
+// ═══════════════════════════════════════════════════════════════
+const tables = [
+  {
+    name: 'sys_user',
+    title: 'sys_user',
+    subtitle: '系统用户表',
+    x: 22, y: 60,
+    fields: [
+      { key: 'PK', name: 'id',          type: 'BIGINT AUTO' },
+      { key: '',  name: 'username',     type: 'VARCHAR(50) UNIQUE' },
+      { key: '',  name: 'password',      type: 'VARCHAR(100)' },
+      { key: '',  name: 'nickname',      type: 'VARCHAR(50)' },
+      { key: '',  name: 'email',         type: 'VARCHAR(100)' },
+      { key: '',  name: 'phone',         type: 'VARCHAR(20)' },
+      { key: '',  name: 'avatar',        type: 'VARCHAR(255)' },
+      { key: '',  name: 'role',         type: 'VARCHAR(20)' },
+      { key: '',  name: 'create_time',   type: 'DATETIME' },
+      { key: '',  name: 'update_time',   type: 'DATETIME' },
+      { key: '',  name: 'deleted',       type: 'TINYINT' },
+    ]
+  },
+  {
+    name: 'plant_category',
+    title: 'plant_category',
+    subtitle: '植物分类表',
+    x: 22, y: 385,
+    fields: [
+      { key: 'PK', name: 'id',           type: 'BIGINT AUTO' },
+      { key: '',  name: 'name',          type: 'VARCHAR(50)' },
+      { key: '',  name: 'description',   type: 'VARCHAR(255)' },
+      { key: '',  name: 'icon',          type: 'VARCHAR(255)' },
+      { key: '',  name: 'sort',          type: 'INT' },
+      { key: '',  name: 'create_time',   type: 'DATETIME' },
+      { key: '',  name: 'deleted',       type: 'TINYINT' },
+    ]
+  },
+  {
+    name: 'medicinal_plant',
+    title: 'medicinal_plant',
+    subtitle: '药用植物表',
+    x: 300, y: 60,
+    fields: [
+      { key: 'PK', name: 'id',              type: 'BIGINT AUTO' },
+      { key: '',  name: 'name',              type: 'VARCHAR(100)' },
+      { key: '',  name: 'latin_name',        type: 'VARCHAR(150)' },
+      { key: '',  name: 'alias',             type: 'VARCHAR(255)' },
+      { key: 'FK', name: 'category_id',      type: 'BIGINT' },
+      { key: '',  name: 'image',             type: 'VARCHAR(255)' },
+      { key: '',  name: 'morphology',        type: 'TEXT' },
+      { key: '',  name: 'medicinal_parts',   type: 'VARCHAR(255)' },
+      { key: '',  name: 'efficacy',          type: 'TEXT' },
+      { key: '',  name: 'usage_method',      type: 'TEXT' },
+      { key: '',  name: 'attention',         type: 'TEXT' },
+      { key: '',  name: 'view_count',        type: 'INT' },
+      { key: '',  name: 'create_time',        type: 'DATETIME' },
+      { key: '',  name: 'update_time',        type: 'DATETIME' },
+      { key: '',  name: 'deleted',           type: 'TINYINT' },
+    ]
+  },
+  {
+    name: 'plant_upload',
+    title: 'plant_upload',
+    subtitle: '植物上传申请表',
+    x: 580, y: 60,
+    fields: [
+      { key: 'PK', name: 'id',              type: 'BIGINT AUTO' },
+      { key: '',  name: 'name',              type: 'VARCHAR(100)' },
+      { key: '',  name: 'latin_name',        type: 'VARCHAR(200)' },
+      { key: '',  name: 'alias',             type: 'VARCHAR(200)' },
+      { key: 'FK', name: 'category_id',      type: 'BIGINT' },
+      { key: '',  name: 'image',             type: 'VARCHAR(500)' },
+      { key: '',  name: 'morphology',        type: 'TEXT' },
+      { key: '',  name: 'medicinal_parts',   type: 'TEXT' },
+      { key: '',  name: 'efficacy',          type: 'TEXT' },
+      { key: '',  name: 'usage_method',      type: 'TEXT' },
+      { key: '',  name: 'attention',         type: 'TEXT' },
+      { key: 'FK', name: 'submitter_id',      type: 'BIGINT' },
+      { key: '',  name: 'status',            type: "VARCHAR(20)" },
+      { key: '',  name: 'reject_reason',     type: 'VARCHAR(500)' },
+      { key: '',  name: 'create_time',        type: 'DATETIME' },
+      { key: '',  name: 'update_time',        type: 'DATETIME' },
+      { key: '',  name: 'deleted',           type: 'TINYINT' },
+    ]
+  },
+  {
+    name: 'qa_question',
+    title: 'qa_question',
+    subtitle: '问答问题表',
+    x: 855, y: 60,
+    fields: [
+      { key: 'PK', name: 'id',          type: 'BIGINT AUTO' },
+      { key: '',  name: 'title',         type: 'VARCHAR(200)' },
+      { key: '',  name: 'content',       type: 'TEXT' },
+      { key: 'FK', name: 'user_id',     type: 'BIGINT' },
+      { key: '',  name: 'status',        type: "VARCHAR(20)" },
+      { key: '',  name: 'create_time',   type: 'DATETIME' },
+      { key: '',  name: 'update_time',   type: 'DATETIME' },
+      { key: '',  name: 'deleted',      type: 'TINYINT' },
+    ]
+  },
+  {
+    name: 'qa_answer',
+    title: 'qa_answer',
+    subtitle: '问答回答表',
+    x: 855, y: 420,
+    fields: [
+      { key: 'PK', name: 'id',           type: 'BIGINT AUTO' },
+      { key: 'FK', name: 'question_id',   type: 'BIGINT' },
+      { key: '',  name: 'content',        type: 'TEXT' },
+      { key: 'FK', name: 'user_id',      type: 'BIGINT' },
+      { key: '',  name: 'create_time',    type: 'DATETIME' },
+      { key: '',  name: 'deleted',       type: 'TINYINT' },
+    ]
+  },
+  {
+    name: 'culture_story',
+    title: 'culture_story',
+    subtitle: '文化故事表（正式库）',
+    x: 1130, y: 60,
+    fields: [
+      { key: 'PK', name: 'id',           type: 'BIGINT AUTO' },
+      { key: '',  name: 'title',          type: 'VARCHAR(150)' },
+      { key: '',  name: 'cover_image',    type: 'VARCHAR(255)' },
+      { key: '',  name: 'summary',        type: 'VARCHAR(500)' },
+      { key: '',  name: 'content',        type: 'TEXT' },
+      { key: 'FK', name: 'plant_id',     type: 'BIGINT' },
+      { key: '',  name: 'source',         type: 'VARCHAR(255)' },
+      { key: '',  name: 'create_time',    type: 'DATETIME' },
+      { key: '',  name: 'update_time',    type: 'DATETIME' },
+      { key: '',  name: 'deleted',       type: 'TINYINT' },
+    ]
+  },
+  {
+    name: 'story_upload',
+    title: 'story_upload',
+    subtitle: '文化故事上传表（待审）',
+    x: 1130, y: 440,
+    fields: [
+      { key: 'PK', name: 'id',           type: 'BIGINT AUTO' },
+      { key: '',  name: 'title',          type: 'VARCHAR(200)' },
+      { key: '',  name: 'cover_image',    type: 'VARCHAR(500)' },
+      { key: '',  name: 'summary',        type: 'TEXT' },
+      { key: '',  name: 'content',        type: 'TEXT' },
+      { key: 'FK', name: 'plant_id',     type: 'BIGINT' },
+      { key: '',  name: 'plant_name',    type: 'VARCHAR(100)' },
+      { key: '',  name: 'source',         type: 'VARCHAR(200)' },
+      { key: 'FK', name: 'submitter_id', type: 'BIGINT' },
+      { key: '',  name: 'status',         type: "VARCHAR(20)" },
+      { key: '',  name: 'reject_reason', type: 'VARCHAR(500)' },
+      { key: '',  name: 'create_time',    type: 'DATETIME' },
+      { key: '',  name: 'update_time',    type: 'DATETIME' },
+      { key: '',  name: 'deleted',       type: 'TINYINT' },
+    ]
+  },
+];
+
+// ── 渲染所有表 ───────────────────────────────────────────────
+function renderTables() {
+  const TABLE_W = 260;
+  const HEADER_H = 32;
+  const FOOTER_H = 18;
+
+  for (const t of tables) {
+    const h = HEADER_H + t.fields.length * ROW_H + FOOTER_H;
+    t.height = h;
+    t.width  = TABLE_W;
+
+    drawTable(t.x, t.y, TABLE_W, h);
+    drawHeader(t.x, t.y, TABLE_W, t.title);
+
+    t.fields.forEach((f, i) => {
+      drawField(t.x, t.y + HEADER_H + i * ROW_H, TABLE_W, f.key, f.key, f.name, f.type);
+    });
+
+    drawCardNote(t.x, t.y + HEADER_H + t.fields.length * ROW_H, TABLE_W, t.subtitle);
+  }
+}
+
+// ── 关系连线（7条）────────────────────────────────────────────
+// 规律：外键在表右侧 → 连线到目标表左侧
+// 起点在源表外键字段行的中点偏右
+function getFKCenter(t, fieldName) {
+  const HEADER_H = 32;
+  const idx = t.fields.findIndex(f => f.name === fieldName);
+  const rowY = t.y + HEADER_H + idx * ROW_H;
+  return { x: t.x + t.width, y: rowY + ROW_H / 2 };
+}
+
+function getLeftEdge(t, fieldName) {
+  const HEADER_H = 32;
+  const idx = t.fields.findIndex(f => f.name === fieldName);
+  const rowY = t.y + HEADER_H + idx * ROW_H;
+  return { x: t.x, y: rowY + ROW_H / 2 };
+}
+
+// ── 辅助：绘制一条 Bezier 关系线 ──────────────────────────────
+function bezierRel(x1, y1, x2, y2, label) {
+  const dx = x2 - x1;
+  const offset = Math.max(60, Math.abs(dx) * 0.5);
+  const cx1 = x1 + offset;
+  const cx2 = x2 - offset;
+
+  ctx.strokeStyle = C.relLine;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 5]);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.bezierCurveTo(cx1, y1, cx2, y2, x2, y2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 端点圆
+  ctx.fillStyle = C.relLine;
+  ctx.beginPath(); ctx.arc(x1, y1, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x2, y2, 3.5, 0, Math.PI * 2); ctx.fill();
+
+  // 中间标签
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2;
+  ctx.font = '10px "Segoe UI"';
+  const lw = ctx.measureText(label).width + 12;
+  const lh = 17;
+  ctx.fillStyle = C.labelBg;
+  ctx.strokeStyle = C.relLine;
+  ctx.lineWidth = 1;
+  roundRect(mx - lw / 2, my - lh / 2, lw, lh, 4);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = C.relText;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, mx, my);
+}
+
+// ── 绘制所有关系线 ────────────────────────────────────────────
+function renderRelations() {
+  // 1. sys_user → plant_upload (submitter_id)
+  {
+    const s = tables.find(t => t.name === 'sys_user');
+    const d = tables.find(t => t.name === 'plant_upload');
+    const p1 = getFKCenter(s, 'id');
+    const p2 = getLeftEdge(d, 'submitter_id');
+    bezierRel(p1.x, p1.y, p2.x, p2.y, '1 : N');
+  }
+  // 2. sys_user → story_upload (submitter_id)
+  {
+    const s = tables.find(t => t.name === 'sys_user');
+    const d = tables.find(t => t.name === 'story_upload');
+    const p1 = { x: s.x + s.width, y: s.y + 60 };
+    const p2 = getLeftEdge(d, 'submitter_id');
+    bezierRel(p1.x, p1.y, p2.x, p2.y, '1 : N');
+  }
+  // 3. sys_user → qa_question (user_id)
+  {
+    const s = tables.find(t => t.name === 'sys_user');
+    const d = tables.find(t => t.name === 'qa_question');
+    const p1 = { x: s.x + s.width, y: s.y + 130 };
+    const p2 = getLeftEdge(d, 'user_id');
+    bezierRel(p1.x, p1.y, p2.x, p2.y, '1 : N');
+  }
+  // 4. sys_user → qa_answer (user_id)
+  {
+    const s = tables.find(t => t.name === 'sys_user');
+    const d = tables.find(t => t.name === 'qa_answer');
+    const p1 = { x: s.x + s.width, y: s.y + 175 };
+    const p2 = getLeftEdge(d, 'user_id');
+    bezierRel(p1.x, p1.y, p2.x, p2.y, '1 : N');
+  }
+  // 5. plant_category → medicinal_plant (category_id)
+  {
+    const s = tables.find(t => t.name === 'plant_category');
+    const d = tables.find(t => t.name === 'medicinal_plant');
+    const p1 = getFKCenter(s, 'id');
+    const p2 = getLeftEdge(d, 'category_id');
+    bezierRel(p1.x, p1.y, p2.x, p2.y, '1 : N');
+  }
+  // 6. plant_category → plant_upload (category_id)
+  {
+    const s = tables.find(t => t.name === 'plant_category');
+    const d = tables.find(t => t.name === 'plant_upload');
+    const p1 = { x: s.x + s.width, y: s.y + 90 };
+    const p2 = getLeftEdge(d, 'category_id');
+    bezierRel(p1.x, p1.y, p2.x, p2.y, '1 : N');
+  }
+  // 7. medicinal_plant → culture_story (plant_id)
+  {
+    const s = tables.find(t => t.name === 'medicinal_plant');
+    const d = tables.find(t => t.name === 'culture_story');
+    const p1 = getFKCenter(s, 'id');
+    const p2 = getLeftEdge(d, 'plant_id');
+    bezierRel(p1.x, p1.y, p2.x, p2.y, '1 : N');
+  }
+  // 8. medicinal_plant → story_upload (plant_id)
+  {
+    const s = tables.find(t => t.name === 'medicinal_plant');
+    const d = tables.find(t => t.name === 'story_upload');
+    const p1 = { x: s.x + s.width, y: s.y + 240 };
+    const p2 = getLeftEdge(d, 'plant_id');
+    bezierRel(p1.x, p1.y, p2.x, p2.y, '1 : N');
+  }
+  // 9. qa_question → qa_answer (question_id)
+  {
+    const s = tables.find(t => t.name === 'qa_question');
+    const d = tables.find(t => t.name === 'qa_answer');
+    const p1 = getFKCenter(s, 'id');
+    const p2 = getLeftEdge(d, 'question_id');
+    bezierRel(p1.x, p1.y, p2.x, p2.y, '1 : N');
+  }
+}
+
+// ── 主渲染 ───────────────────────────────────────────────────
+drawGrid();
+renderTables();
+renderRelations();
+drawLegend();
+</script>
+</body>
+</html>
